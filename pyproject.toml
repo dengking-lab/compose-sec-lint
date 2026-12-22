@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "compose-sec-lint"
+version = "0.1.0"
+description = "Zero-dependency Dockerfile and docker-compose.yml security linter tailored for self-hosted AI agents and tools (SARIF, CLI, MCP, browser UI)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "dengking-lab" }]
+keywords = ["docker", "docker-compose", "security", "devsecops", "sarif", "self-hosted", "ai-agents", "mcp"]
+
+[project.scripts]
+compose-sec-lint = "compose_sec_lint.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["compose_sec_lint*"]
