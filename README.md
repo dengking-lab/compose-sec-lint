@@ -28,6 +28,8 @@ python3 -m compose_sec_lint mcp
 
 ## Glama MCP Server Listing
 
+[![dengking-lab/compose-sec-lint MCP server](https://glama.ai/mcp/servers/dengking-lab/compose-sec-lint/badges/score.svg)](https://glama.ai/mcp/servers/dengking-lab/compose-sec-lint)
+
 `compose-sec-lint` is listed on [Glama MCP Servers](https://glama.ai/mcp/servers/dengking-lab/compose-sec-lint), where you can:
 
 - Browse the server's tools (`3` tools, `~1,260` schema tokens) and check its quality score.
