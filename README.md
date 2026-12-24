@@ -26,6 +26,15 @@ python3 -m compose_sec_lint init-hardened -o compose.hardened.yml
 python3 -m compose_sec_lint mcp
 ```
 
+## Glama MCP Server Listing
+
+`compose-sec-lint` is listed on [Glama MCP Servers](https://glama.ai/mcp/servers/dengking-lab/compose-sec-lint), where you can:
+
+- Browse the server's tools (`3` tools, `~212` schema tokens) and check its quality score.
+- Test the server online using [MCP Inspector](https://glama.ai/mcp/inspector).
+
+A hardened non-root `Dockerfile` and `glama.json` are included in the repository root.
+
 ## License
 
 [MIT](LICENSE)
