@@ -11,38 +11,127 @@ from .scanner import HARDENED_COMPOSE_TEMPLATE, audit_compose, audit_dockerfile,
 
 PROTOCOL_VERSION = "2024-11-05"
 
+AUDIT_ITEM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "description": "Scanned file path or logical label."},
+        "kind": {"type": "string", "enum": ["dockerfile", "compose"], "description": "Detected container configuration type."},
+        "score": {"type": "integer", "description": "Security score from 0 to 100."},
+        "verdict": {"type": "string", "enum": ["PASS", "WARN", "FAIL"], "description": "Overall audit verdict."},
+        "max_severity": {"type": "string", "enum": ["none", "low", "medium", "high"], "description": "Highest finding severity detected."},
+        "findings": {
+            "type": "array",
+            "description": "List of security findings with rule IDs and line numbers.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "rule_id": {"type": "string"},
+                    "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+                    "category": {"type": "string"},
+                    "message": {"type": "string"},
+                    "line": {"type": "integer"},
+                    "snippet": {"type": "string"},
+                },
+                "required": ["rule_id", "severity", "category", "message", "line"],
+            },
+        },
+    },
+    "required": ["path", "kind", "score", "verdict", "max_severity", "findings"],
+}
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "scan_container_configs",
-        "description": "Scan Dockerfile and docker-compose.yml files under a path for root execution, 0.0.0.0 exposure, docker.sock mounts, privileged mode, and hardcoded secrets.",
+        "title": "Scan Container Config Files",
+        "description": "Recursively scan Dockerfile and docker-compose.yml files under a local filesystem path for root execution, 0.0.0.0 or [::]: exposure, docker.sock mounts, privileged mode, unpinned tags, and hardcoded secrets. Use this for files on disk; use audit_container_text for inline content. Read-only; returns structured audit verdicts (CSL001-CSL112) or an error if the path does not exist.",
+        "annotations": {
+            "title": "Scan Container Config Files",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "File or directory path to audit."}},
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Local file or directory path containing Dockerfiles or Compose YAML files to audit.",
+                }
+            },
             "required": ["path"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "audits": {"type": "array", "items": AUDIT_ITEM_SCHEMA, "description": "Audit reports for all matched files."}
+            },
+            "required": ["audits"],
         },
     },
     {
         "name": "audit_container_text",
-        "description": "Audit raw Dockerfile or docker-compose YAML text directly.",
+        "title": "Audit Inline Container Config Text",
+        "description": "Audit raw Dockerfile or docker-compose YAML text pasted inline for security misconfigurations without reading from disk. Use this when reviewing snippets or proposed edits; use scan_container_configs for repository directories. Read-only and deterministic; returns a security score, verdict, and line-numbered findings.",
+        "annotations": {
+            "title": "Audit Inline Container Config Text",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
-                "content": {"type": "string"},
-                "kind": {"type": "string", "enum": ["dockerfile", "compose"], "default": "compose"},
+                "content": {
+                    "type": "string",
+                    "description": "Raw Dockerfile instructions or docker-compose YAML text to evaluate.",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["dockerfile", "compose"],
+                    "default": "compose",
+                    "description": "Format of the inline content: 'dockerfile' for Dockerfiles or 'compose' for docker-compose YAML.",
+                },
             },
             "required": ["content"],
+            "additionalProperties": False,
         },
+        "outputSchema": AUDIT_ITEM_SCHEMA,
     },
     {
         "name": "get_hardened_compose",
-        "description": "Return a hardened, non-root, loopback-bound docker-compose.yml starter template.",
-        "inputSchema": {"type": "object", "properties": {}},
+        "title": "Get Hardened Compose Starter Template",
+        "description": "Return a baseline hardened docker-compose.yml starter template configured with non-root UID 10001, read-only root filesystem, dropped capabilities, no-new-privileges, loopback-only port binding, and a healthcheck. Takes no arguments and modifies no files; use as a reference when fixing findings from the audit tools.",
+        "annotations": {
+            "title": "Get Hardened Compose Starter Template",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "template": {"type": "string", "description": "Hardened docker-compose.yml YAML starter template."}
+            },
+            "required": ["template"],
+        },
     },
 ]
 
 
-def _text_res(text: str, *, is_error: bool = False) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+def _text_res(text: str, *, is_error: bool = False, structured: dict[str, Any] | None = None) -> dict[str, Any]:
+    res: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    if structured is not None and not is_error:
+        res["structuredContent"] = structured
+    return res
 
 
 def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
@@ -62,14 +151,16 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
         args = params.get("arguments") or {}
         try:
             if name == "scan_container_configs":
-                reps = scan_path(str(args["path"]))
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps([r.to_dict() for r in reps], indent=2))}
+                reps = [r.to_dict() for r in scan_path(str(args["path"]))]
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(reps, indent=2), structured={"audits": reps})}
             if name == "audit_container_text":
                 kind = str(args.get("kind") or "compose")
-                rep = audit_dockerfile(str(args["content"])) if kind == "dockerfile" else audit_compose(str(args["content"]))
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(rep.to_dict(), indent=2))}
+                if kind not in {"dockerfile", "compose"}:
+                    raise ValueError(f"Unsupported kind '{kind}'; expected 'dockerfile' or 'compose'.")
+                rep = (audit_dockerfile(str(args["content"])) if kind == "dockerfile" else audit_compose(str(args["content"]))).to_dict()
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(rep, indent=2), structured=rep)}
             if name == "get_hardened_compose":
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(HARDENED_COMPOSE_TEMPLATE)}
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(HARDENED_COMPOSE_TEMPLATE, structured={"template": HARDENED_COMPOSE_TEMPLATE})}
             return {"jsonrpc": "2.0", "id": mid, "result": _text_res(f"Unknown tool: {name}", is_error=True)}
         except (OSError, KeyError, ValueError) as exc:
             return {"jsonrpc": "2.0", "id": mid, "result": _text_res(str(exc), is_error=True)}
