@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compose-sec-lint"
-version = "0.1.0"
+version = "0.1.2"
 description = "Zero-dependency Dockerfile and docker-compose.yml security linter tailored for self-hosted AI agents and tools (SARIF, CLI, MCP, browser UI)."
 readme = "README.md"
 license = { text = "MIT" }
